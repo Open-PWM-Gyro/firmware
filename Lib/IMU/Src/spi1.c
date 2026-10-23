@@ -1,7 +1,5 @@
 #include "spi1.h"
 #include "hw_config.h"
-#include "stm32g431xx.h"
-#include "stm32g4xx.h"
 #include <stdint.h>
 
 /*
@@ -12,15 +10,15 @@
 /*
     SPI configuration
 */
-#define SPI_BR_CLK_DIV_16       (0x3UL << SPI_CR1_BR_Pos)
+#define SPI_DSIZE_8BIT          (0x7UL << SPI_CFG1_DSIZE_Pos)
 /*
     DMA configuration
 */
-#define DMA_PL_SPI1_TX          (SPI1_TX_DMA_PRIORITY << DMA_CCR_PL_Pos)
-#define DMA_PL_SPI1_RX          (SPI1_RX_DMA_PRIORITY << DMA_CCR_PL_Pos)
+#define DMA_PL_SPI1_TX          (SPI1_TX_DMA_PRIORITY << DMA_CCR_PRIO_Pos)
+#define DMA_PL_SPI1_RX          (SPI1_RX_DMA_PRIORITY << DMA_CCR_PRIO_Pos)
 
-#define DMAMUX_INPUT_SPI1_TX    (11 << DMAMUX_CxCR_DMAREQ_ID_Pos)
-#define DMAMUX_INPUT_SPI1_RX    (10 << DMAMUX_CxCR_DMAREQ_ID_Pos)
+#define DMA_REQSEL_SPI1_TX      (SPI1_TX_DMA_REQUEST << DMA_CTR2_REQSEL_Pos)
+#define DMA_REQSEL_SPI1_RX      (SPI1_RX_DMA_REQUEST << DMA_CTR2_REQSEL_Pos)
 
 volatile uint8_t tx_dma_transfer_complete = 0;
 volatile uint8_t rx_dma_transfer_complete = 0;
@@ -32,8 +30,8 @@ volatile uint8_t rx_dma_transfer_complete = 0;
 /*!
     @brief Configure GPIO pins PA4-PA7 for use by the SPI1 peripheral
     @details Pins PA5-PA7 are controlled directly by the hardware but pin PA4
-    (chip select) is controlled by the software because the hardware control is
-    finicky
+    (chip select) is controlled by the software so it can stay low for a whole
+    variable-length transaction
 */
 static void configure_pins(void) {
     /* Set alternate function for PA5-PA7 as SPI1 pins */
@@ -70,77 +68,74 @@ static void configure_pins(void) {
 }
 
 /*!
-    @brief Configure the SPI1 peripheral in master mode at 10MHz
+    @brief Configure the SPI1 peripheral in master mode
+    @details CFG1 and CFG2 can only be written while the SPI is disabled, so
+    everything is configured here and the SPI is only enabled for the duration
+    of each transaction (see spi1_transact_data)
 */
 static void configure_spi1(uint8_t polarity, uint8_t phase, uint8_t baud_rate) {
-    /* Determine CR1 register bits */
-    const uint32_t CPOL = (polarity & 0x1) << SPI_CR1_CPOL_Pos;
-    const uint32_t CPHA = (phase & 0x1) << SPI_CR1_CPHA_Pos;
-    const uint32_t BR_VAL = (baud_rate & 0x7) << SPI_CR1_BR_Pos;
+    /* Determine CFG register bits */
+    const uint32_t CPOL = (polarity & 0x1) << SPI_CFG2_CPOL_Pos;
+    const uint32_t CPHA = (phase & 0x1) << SPI_CFG2_CPHA_Pos;
+    const uint32_t MBR_VAL = (baud_rate & 0x7) << SPI_CFG1_MBR_Pos;
 
-    /* Configure SPI_CR1 register */
-    SET_BIT(
-        SPI1->CR1,
-        SPI_CR1_SSM |       /* Chip select is controlled by software */
-        SPI_CR1_SSI |       /* If this isn't set, the RX FIFO empty flag will
-                                never go low for some reason */
-        BR_VAL |            /* Set baud rate */
-        SPI_CR1_MSTR |      /* Set SPI in master mode */
+    /* Configure SPI_CFG1 register */
+    WRITE_REG(
+        SPI1->CFG1,
+        MBR_VAL |           /* Set baud rate (SPI kernel clock / 2^(MBR+1)) */
+        SPI_DSIZE_8BIT      /* 8-bit data frames, FIFO threshold of 1 frame */
+    );
+
+    /* Configure SPI_CFG2 register */
+    WRITE_REG(
+        SPI1->CFG2,
+        SPI_CFG2_AFCNTR |   /* Keep driving SCK/MOSI while the SPI is disabled
+                                so SCK idles at the CPOL level between
+                                transactions */
+        SPI_CFG2_SSM |      /* Chip select is controlled by software */
+        SPI_CFG2_MASTER |   /* Set SPI in master mode */
         CPOL |              /* Configure polarity */
         CPHA                /* Configure phase */
     );
 
-    /* Configure SPI_CR2 register */
-    SET_BIT(
-        SPI1->CR2,
-        SPI_CR2_FRXTH /* Set FIFO not empty event to happen when 1/4 full */
-    );
-
-    /* Enable the SPI peripheral */
-    SET_BIT(SPI1->CR1, SPI_CR1_SPE);
+    /*
+        With software slave management the internal SS level comes from SSI. It
+        has to be high in master mode or the SPI raises a mode fault
+    */
+    SET_BIT(SPI1->CR1, SPI_CR1_SSI);
 }
 
 /*!
-    @brief Configure the DMAMUX and DMA1 peripherals to enable SPI transactions
-    through DMA
+    @brief Configure the LPDMA1 channels to enable SPI transactions through DMA
 */
 static void configure_dma(void) {
-    /* 
+    /*
         Configure SPI1 TX/RX DMA channels
 
-        - Set the peripheral address register to the SPI1 data register address
-        - Configure the channel configuration register with the desired
-            parameters
-        
-        The DMA channels won't be enabled yet because the channel memory address
-        and data transfer count will be updated at the start of every SPI
-        transaction.
+        - Byte-wide transfers on both sides, incrementing only the memory side
+        - Route the SPI1 TX/RX request directly with REQSEL (no DMAMUX here)
+        - Set the fixed peripheral data register address
 
-        The reference manual recommends writing the memory address register and
-        data transfer count register as part of the DMA channel configuration
-        sequence, but since the channel doesn't get enabled until the start of a
-        SPI transaction, it's probably fine...
+        The memory address and block size are written at the start of every SPI
+        transaction, right before the channel is enabled.
     */
-    WRITE_REG(SPI1_TX_DMA_CHANNEL->CPAR, (uint32_t) &SPI1->DR);
+    WRITE_REG(SPI1_TX_DMA_CHANNEL->CTR1, DMA_CTR1_SINC);
+    WRITE_REG(SPI1_TX_DMA_CHANNEL->CTR2, DMA_REQSEL_SPI1_TX);
+    WRITE_REG(SPI1_TX_DMA_CHANNEL->CDAR, (uint32_t) &SPI1->TXDR);
     WRITE_REG(
         SPI1_TX_DMA_CHANNEL->CCR,
         DMA_PL_SPI1_TX |    /* Set the DMA channel priority level */
-        DMA_CCR_MINC |      /* Enable memory increment mode */
-        DMA_CCR_DIR |       /* Set the direction as memory-to-peripheral */
         DMA_CCR_TCIE        /* Enable the transfer complete interrupt */
     );
 
-    WRITE_REG(SPI1_RX_DMA_CHANNEL->CPAR, (uint32_t) &SPI1->DR);
+    WRITE_REG(SPI1_RX_DMA_CHANNEL->CTR1, DMA_CTR1_DINC);
+    WRITE_REG(SPI1_RX_DMA_CHANNEL->CTR2, DMA_REQSEL_SPI1_RX);
+    WRITE_REG(SPI1_RX_DMA_CHANNEL->CSAR, (uint32_t) &SPI1->RXDR);
     WRITE_REG(
         SPI1_RX_DMA_CHANNEL->CCR,
         DMA_PL_SPI1_RX |    /* Set the DMA channel priority level */
-        DMA_CCR_MINC |      /* Enable memory increment mode */
         DMA_CCR_TCIE        /* Enable the transfer complete interrupt */
     );
-
-    /* Route the SPI1 TX/RX DMA requests to the DMAMUX */
-    WRITE_REG(SPI1_TX_DMAMUX_CHANNEL->CCR, DMAMUX_INPUT_SPI1_TX);
-    WRITE_REG(SPI1_RX_DMAMUX_CHANNEL->CCR, DMAMUX_INPUT_SPI1_RX);
 }
 
 /***********************************************************************
@@ -154,7 +149,7 @@ void spi1_init(uint8_t polarity, uint8_t phase, uint8_t baud_rate) {
     configure_pins();
     configure_spi1(polarity, phase, baud_rate);
     configure_dma();
-    
+
     NVIC_SetPriority(SPI1_TX_DMA_IRQn, SPI1_TX_DMA_IRQ_PRIORITY);
     NVIC_EnableIRQ(SPI1_TX_DMA_IRQn);
 
@@ -166,14 +161,14 @@ void spi1_init(uint8_t polarity, uint8_t phase, uint8_t baud_rate) {
     @brief Send data in tx_buf and receive data in rx_buf using DMA
     @param tx_buf Transmit data buffer
     @param rx_buf Receive data buffer
-    @param num_bytes Number of bytes to be sent/received
+    @param num_bytes Number of bytes to be sent/received (max 65535)
     @details The DMA is used to transmit/receive data to/from the SPI1
     peripheral. This ensures that the data will be a continuous stream and the
     transaction will complete as fast as possible.
 
-    The SPI is kept enabled during the entire transaction and only the DMA and
-    chip-select are enabled/disabled.
-    
+    The transfer size is loaded into the SPI so the hardware flags the end of
+    the transaction (EOT) once the last frame has been clocked out.
+
     This function will block the processor until the transaction is
     completed.
 */
@@ -183,23 +178,18 @@ void spi1_transact_data(
     uint32_t num_bytes
 ) {
     /*
-        Configure and enable DMA
+        Configure the DMA channels and the SPI transfer size
 
-        Before enabling the DMA, we need to write the data transfer count and
-        memory address registers of the TX and RX DMA channels to reflect the
-        function arguments.
-
-        The reference manual gives an order of operations for starting SPI
-        communication using DMA:
-            1. Set the RXDMAEN bit in the SPI_CR2 register
-            2. Enable the SPI1 TX and RX DMA channels
-            3. Set the TXDMAEN bit in the SPI_CR2 register
+        TSIZE can only be written while the SPI is disabled, which it is
+        between transactions.
     */
-    WRITE_REG(SPI1_TX_DMA_CHANNEL->CMAR, (uint32_t) tx_buf);
-    WRITE_REG(SPI1_TX_DMA_CHANNEL->CNDTR, num_bytes);
+    WRITE_REG(SPI1_TX_DMA_CHANNEL->CSAR, (uint32_t) tx_buf);
+    WRITE_REG(SPI1_TX_DMA_CHANNEL->CBR1, num_bytes & DMA_CBR1_BNDT_Msk);
 
-    WRITE_REG(SPI1_RX_DMA_CHANNEL->CMAR, (uint32_t) rx_buf);
-    WRITE_REG(SPI1_RX_DMA_CHANNEL->CNDTR, num_bytes);
+    WRITE_REG(SPI1_RX_DMA_CHANNEL->CDAR, (uint32_t) rx_buf);
+    WRITE_REG(SPI1_RX_DMA_CHANNEL->CBR1, num_bytes & DMA_CBR1_BNDT_Msk);
+
+    MODIFY_REG(SPI1->CR2, SPI_CR2_TSIZE_Msk, num_bytes & SPI_CR2_TSIZE_Msk);
 
     /* Enable chip-select */
     SET_BIT(GPIOA->BSRR, SPI_NSS_ENABLE);
@@ -208,26 +198,39 @@ void spi1_transact_data(
     tx_dma_transfer_complete = 0;
     rx_dma_transfer_complete = 0;
 
-    /* Enable SPI DMA */
-    SET_BIT(SPI1->CR2, SPI_CR2_RXDMAEN);
-    SET_BIT(SPI1_TX_DMA_CHANNEL->CCR, DMA_CCR_EN);
+    /*
+        Enable SPI DMA and start the transaction
+
+        The reference manual gives an order of operations for starting SPI
+        communication using DMA:
+            1. Set the RXDMAEN bit in the SPI_CFG1 register
+            2. Enable the SPI1 TX and RX DMA channels
+            3. Set the TXDMAEN bit in the SPI_CFG1 register
+            4. Enable the SPI and then start the master transfer
+    */
+    SET_BIT(SPI1->CFG1, SPI_CFG1_RXDMAEN);
     SET_BIT(SPI1_RX_DMA_CHANNEL->CCR, DMA_CCR_EN);
-    SET_BIT(SPI1->CR2, SPI_CR2_TXDMAEN);
+    SET_BIT(SPI1_TX_DMA_CHANNEL->CCR, DMA_CCR_EN);
+    SET_BIT(SPI1->CFG1, SPI_CFG1_TXDMAEN);
+    SET_BIT(SPI1->CR1, SPI_CR1_SPE);
+    SET_BIT(SPI1->CR1, SPI_CR1_CSTART);
 
-    /* Disable DMA channels after transfers are completed */
+    /* Wait for both DMA channels and the SPI transaction to finish */
     while (!tx_dma_transfer_complete || !rx_dma_transfer_complete);
-    CLEAR_BIT(SPI1_TX_DMA_CHANNEL->CCR, DMA_CCR_EN);
-    CLEAR_BIT(SPI1_RX_DMA_CHANNEL->CCR, DMA_CCR_EN);
+    while (!READ_BIT(SPI1->SR, SPI_SR_EOT));
 
-    /* Disable SPI DMA requests */
+    /* Clear the end of transfer flags and disable the SPI */
+    WRITE_REG(SPI1->IFCR, SPI_IFCR_EOTC | SPI_IFCR_TXTFC);
+    CLEAR_BIT(SPI1->CR1, SPI_CR1_SPE);
+
+    /* Disable SPI DMA requests (only writable while the SPI is disabled) */
     CLEAR_BIT(
-        SPI1->CR2,
-        SPI_CR2_TXDMAEN |
-        SPI_CR2_RXDMAEN
+        SPI1->CFG1,
+        SPI_CFG1_TXDMAEN |
+        SPI_CFG1_RXDMAEN
     );
 
-    /* Disable chip-select after busy flag goes low and TX FIFO is empty */
-    while (SPI1->SR & (SPI_SR_BSY_Msk | SPI_SR_FTLVL_Msk));
+    /* Disable chip-select */
     SET_BIT(GPIOA->BSRR, SPI_NSS_DISABLE);
 }
 
@@ -238,21 +241,23 @@ void spi1_transact_data(
 /*!
     @brief Set TX buffer transfer complete flag when the SPI1 TX DMA channel
     completes the transfer
+    @details The channel disables itself once the block has been transferred
 */
 void SPI1_TX_DMA_IRQ(void) {
-    if (DMA1->ISR & SPI1_TX_DMA_TCIF) {
+    if (SPI1_TX_DMA_CHANNEL->CSR & DMA_CSR_TCF) {
         tx_dma_transfer_complete = 1;
-        SET_BIT(DMA1->IFCR, SPI1_TX_DMA_CTCIF);
+        WRITE_REG(SPI1_TX_DMA_CHANNEL->CFCR, DMA_CFCR_TCF);
     }
 }
 
 /*!
     @brief Set RX buffer transfer complete flag when the SPI1 RX DMA channel
     completes the transfer
+    @details The channel disables itself once the block has been transferred
 */
 void SPI1_RX_DMA_IRQ(void) {
-    if (DMA1->ISR & SPI1_RX_DMA_TCIF) {
+    if (SPI1_RX_DMA_CHANNEL->CSR & DMA_CSR_TCF) {
         rx_dma_transfer_complete = 1;
-        SET_BIT(DMA1->IFCR, SPI1_RX_DMA_CTCIF);
+        WRITE_REG(SPI1_RX_DMA_CHANNEL->CFCR, DMA_CFCR_TCF);
     }
 }

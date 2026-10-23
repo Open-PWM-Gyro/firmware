@@ -56,9 +56,9 @@ void update_pwm_pw(uint16_t pulse_widths[]) {
         }
     }
 
-    /* Update timer 4 compare registers */
-    timer_data.tim4_cc[1] = (uint32_t) pulse_widths[0];
-    timer_data.tim4_cc[0] = (uint32_t) pulse_widths[1];
+    /* Update timer 5 compare registers */
+    timer_data.tim5_cc[1] = (uint32_t) pulse_widths[0];
+    timer_data.tim5_cc[0] = (uint32_t) pulse_widths[1];
 
     /* Update timer 2 compare registers */
     timer_data.tim2_cc[0] = (uint32_t) pulse_widths[2];

@@ -1,6 +1,6 @@
 /*!
     @file   spi1.h
-    @brief  Configure the SPI1 peripheral to run at 10MHz in master mode
+    @brief  Configure the SPI1 peripheral to run at 9MHz in master mode
 
     --SPI PINOUT--
     SPI1_NSS  -> PA4 (SW controlled)
@@ -10,27 +10,18 @@
 
     The pins are controlled by the hardware except for NSS (pin PA4).
 
-    This is because the hardware will keep the NSS pin held low as long as the
-    SPI peripheral is enabled and in master mode, OR it will pulse NSS after
-    every byte transaction.
+    This is because we want to be able to send variable-length data frames
+    with the NSS only held low during the transaction, so we control the NSS
+    pin via software.
 
-    We want to be able to send variable-length data frames with the NSS only
-    held low during the transaction, so we control the NSS pin via software.
+    The SPI transactions are done using DMA (LPDMA1) to ensure a continuous
+    data stream and the fastest transaction.
 
-    The SPI transactions are done using DMA to ensure a continuous data stream
-    and the fastest transaction.
-
-    NOTE: The SPI is kept enabled from initialization instead of being enabled
-    at the start of a transaction and disabled at the end of it.
-    
-    This is because the STM32 releases the GPIO lines when the SPI is disabled
-    so if the clock polarity is 1, the SCLK line will still be low until the
-    interface is enabled.
-    
-    This is problematic because if the TX FIFO is written before the peripheral
-    is enabled, then once it is enabled the clock lines goes high before going
-    back low. This timing can cause unexpected behavior from the SPI device if
-    the chip-select line isn't enabled right after the low-to-high transition.
+    NOTE: The SPI is only enabled for the duration of a transaction because
+    the transfer size (TSIZE) can only be loaded while it's disabled. The
+    AFCNTR bit keeps the SPI in control of its pins while it's disabled, so
+    SCK stays at its idle (CPOL) level between transactions instead of
+    floating and glitching when the SPI is re-enabled.
 */
 #ifndef SPI1_H
 #define SPI1_H

@@ -1,7 +1,5 @@
 #include "imu_exti.h"
 #include "hw_config.h"
-#include "stm32g431xx.h"
-#include "stm32g4xx.h"
 #include <stdint.h>
 
 static volatile uint8_t int1_flag = 0;
@@ -22,10 +20,14 @@ void imu_exti_init(void) {
         GPIO_PB0_INPUT_MODE
     );
 
-    /* Connect PB0 to the EXTI0 input mux */
-    SET_BIT(SYSCFG->EXTICR[0], SYSCFG_EXTICR1_EXTI0_PB);
+    /* Connect PB0 to the EXTI0 input mux (port B = 0x01) */
+    MODIFY_REG(
+        EXTI->EXTICR[0],
+        EXTI_EXTICR1_EXTI0_Msk,
+        0x1UL << EXTI_EXTICR1_EXTI0_Pos
+    );
 
-    /* Mask the EXTI0 interrupt */
+    /* Unmask the EXTI0 interrupt */
     SET_BIT(EXTI->IMR1, EXTI_IMR1_IM0_Msk);
 
     /* Enable falling-edge trigger for EXTI0 interrupt */
@@ -58,10 +60,15 @@ void clear_int1(void) {
 /*!
     @brief Set the IMU INT1 flag on the falling-edge of the INT1 strobe
 */
-void EXTI0_IRQHandler(void) {
-    /* Verify the interrupt source was EXTI0 */
-    if (EXTI->PR1 & EXTI_PR1_PIF0_Msk) {
-        SET_BIT(EXTI->PR1, EXTI_PR1_PIF0_Msk);
+void IMU_INT1_IRQ(void) {
+    /*
+        Verify the interrupt source was a falling edge on EXTI0
+
+        Rising and falling edges have separate pending registers and the flag
+        is cleared by writing 1 to it
+    */
+    if (EXTI->FPR1 & EXTI_FPR1_FPIF0_Msk) {
+        WRITE_REG(EXTI->FPR1, EXTI_FPR1_FPIF0_Msk);
         int1_flag = 1;
     }
 }

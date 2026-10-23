@@ -25,7 +25,7 @@
     https://web.enib.fr/~kerhoas/iot/reseau-de-capteurs/carte-imu-mpu9250/documents/INVENSENSE/madgwick_internal_report.pdf
 
     Floating-point math is used here instead of doubles or fixed point because
-    the STM32G431 has a single-precision FPU.
+    the STM32C551 has a single-precision FPU.
 */
 void madgwick_imu(
     float beta,

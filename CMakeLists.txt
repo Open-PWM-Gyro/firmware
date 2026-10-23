@@ -1,11 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
 
-#
-# This file is generated only once,
-# and is not re-generated if converter is called multiple times.
-#
-# User is free to modify the file as much as necessary
-#
 
 # Setup compiler settings
 set(CMAKE_C_STANDARD 11)
@@ -34,8 +28,19 @@ enable_language(C ASM)
 # Create an executable object type
 add_executable(${CMAKE_PROJECT_NAME})
 
-# Add STM32CubeMX generated sources
-add_subdirectory(cmake/stm32cubemx)
+# Device support (CMSIS core + STM32C5 device files)
+target_sources(${CMAKE_PROJECT_NAME} PRIVATE
+    "startup_stm32c551xx.c"
+    "Core/Src/main.c"
+    "Core/Src/syscalls.c"
+    "Core/Src/sysmem.c"
+    "Core/Src/system_stm32c5xx.c"
+)
+
+target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE
+    "Drivers/CMSIS/Include"
+    "Drivers/CMSIS/Device/ST/STM32C5xx/Include"
+)
 
 # Link directories setup
 target_link_directories(${CMAKE_PROJECT_NAME} PRIVATE
@@ -48,6 +53,10 @@ target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     "Lib/AHRS/Src/ahrs.c"
     # App library
     "Lib/App/Src/app.c"
+    # Clock library
+    "Lib/Clock/Src/clock.c"
+    # Debug library
+    "Lib/Debug/Src/debug.c"
     # IMU library
     "Lib/IMU/Src/imu.c"
     "Lib/IMU/Src/imu_exti.c"
@@ -71,7 +80,9 @@ target_sources(${CMAKE_PROJECT_NAME} PRIVATE
 target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE
     "Lib/AHRS/Inc"
     "Lib/App/Inc"
+    "Lib/Clock/Inc"
     "Lib/Common/Inc"
+    "Lib/Debug/Inc"
     "Lib/IMU/Inc"
     "Lib/LED/Inc"
     "Lib/Math3D/Inc"
@@ -82,7 +93,8 @@ target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE
 
 # Add project symbols (macros)
 target_compile_definitions(${CMAKE_PROJECT_NAME} PRIVATE
-    # Add user defined symbols
+    STM32C551xx
+    $<$<CONFIG:Debug>:DEBUG>
 )
 
 # Remove wrong libob.a library dependency when using cpp files
@@ -90,7 +102,8 @@ list(REMOVE_ITEM CMAKE_C_IMPLICIT_LINK_LIBRARIES ob)
 
 # Add linked libraries
 target_link_libraries(${CMAKE_PROJECT_NAME}
-    stm32cubemx
-
-    # Add user defined libraries
+    ${TOOLCHAIN_LINK_LIBRARIES}
 )
+
+# Add the map file to the list of files to be removed with 'clean' target
+set_target_properties(${CMAKE_PROJECT_NAME} PROPERTIES ADDITIONAL_CLEAN_FILES ${CMAKE_PROJECT_NAME}.map)

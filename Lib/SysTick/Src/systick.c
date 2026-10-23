@@ -1,4 +1,5 @@
 #include "systick.h"
+#include "hw_config.h"
 #include <stdint.h>
 
 static volatile uint32_t t_ms = 0;
@@ -27,11 +28,17 @@ void delay_ms(const uint32_t ms) {
 }
 
 /*!
-    @brief SysTick IRQ handler
-    @details Currently this function is called in the ACTUAL SysTick IRQ because
-    it is defined in the HAL. Eventually if I move away from HAL entirely this
-    function will become the actual SysTick IRQ handler.
+    @brief Configure the SysTick timer to interrupt every 1 ms
+    @details Must be called after the system clock is configured
 */
-void systick_handler(void) {
+void systick_init(void) {
+    SysTick_Config(SystemCoreClock / 1000);
+}
+
+/*!
+    @brief SysTick IRQ handler
+    @details The HAL is gone, so this is now the actual SysTick IRQ handler
+*/
+void SysTick_Handler(void) {
     t_ms++;
 }

@@ -1,7 +1,5 @@
 #include "led.h"
 #include "hw_config.h"
-#include "stm32g431xx.h"
-#include "stm32g4xx.h"
 #include <stdint.h>
 
 static uint8_t led_status = 0;
@@ -14,22 +12,22 @@ static uint8_t led_status = 0;
     @brief Initialize the red status LED
 */
 void led_init(void) {
-    /* Configure PB5 as GPIO */
+    /* Configure PA8 as GPIO */
     MODIFY_REG(
-        GPIOB->MODER,
-        GPIO_MODER_MODE5_Msk,
-        GPIO_PB5_GPO_MODE
+        GPIOA->MODER,
+        GPIO_MODER_MODE8_Msk,
+        GPIO_PA8_GPO_MODE
     );
 
     /* LED is active-low so initialize the pin to logic level high */
-    SET_BIT(GPIOB->BSRR, GPIO_PB5_BS);
+    SET_BIT(GPIOA->BSRR, GPIO_PA8_BS);
 }
 
 /*!
     @brief Turn on the LED
 */
 void led_on(void) {
-    SET_BIT(GPIOB->BSRR, GPIO_PB5_BR);
+    SET_BIT(GPIOA->BSRR, GPIO_PA8_BR);
     led_status = 1;
 }
 
@@ -37,7 +35,7 @@ void led_on(void) {
     @brief Turn off the LED
 */
 void led_off(void) {
-    SET_BIT(GPIOB->BSRR, GPIO_PB5_BS);
+    SET_BIT(GPIOA->BSRR, GPIO_PA8_BS);
     led_status = 0;
 }
 

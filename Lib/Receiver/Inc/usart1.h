@@ -36,7 +36,7 @@ extern "C" {
     @brief USART configuration data
 */
 struct USART1_Config {
-    /*!< Baud rate must be > 0 and <= 10,000,000 */
+    /*!< Baud rate must be >= 2198 and <= 9,000,000 */
     uint32_t baud_rate;
 
     /*!< Indicates if the UART idle logic level is low or high

@@ -1,5 +1,6 @@
 #include "ahrs.h"
 #include "app.h"
+#include "debug.h"
 #include "hw_config.h"
 #include "imu.h"
 #include "led.h"
@@ -7,9 +8,6 @@
 #include "pwm.h"
 #include "receiver.h"
 #include "systick.h"
-#include "stm32g431xx.h"
-#include "stm32g4xx.h"
-#include "usbd_cdc_if.h"
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -48,13 +46,13 @@ uint16_t rx_channel_data[MAX_RX_CHANNELS];
 
 /*!
     @brief Enable clocks to the peripherals used in this design
-    @details Section 7.2.17 of the reference manual states that there's a two
+    @details The reference manual states that there's a two
     clock delay between writing the enable bit and the peripheral clock being
     active, so we read the register after writing it to cause a bit of delay
 */
 static void enable_peripheral_clocks(void) {
-    /* Enable clocks for DMAMUX and DMA1 */
-    uint32_t AHB1ENR_Mask = RCC_AHB1ENR_DMAMUX1EN | RCC_AHB1ENR_DMA1EN;
+    /* Enable clock for LPDMA1 */
+    uint32_t AHB1ENR_Mask = RCC_AHB1ENR_LPDMA1EN;
     SET_BIT(RCC->AHB1ENR, AHB1ENR_Mask);
     while (!READ_BIT(RCC->AHB1ENR, AHB1ENR_Mask));
 
@@ -63,15 +61,18 @@ static void enable_peripheral_clocks(void) {
     SET_BIT(RCC->AHB2ENR, AHB2ENR_Mask);
     while (!READ_BIT(RCC->AHB2ENR, AHB2ENR_Mask));
 
-    /* Enable clock for TIM2 and TIM4 */
-    uint32_t APB1ENR1_Mask = RCC_APB1ENR1_TIM2EN | RCC_APB1ENR1_TIM4EN;
-    SET_BIT(RCC->APB1ENR1, APB1ENR1_Mask);
-    while (!READ_BIT(RCC->APB1ENR1, APB1ENR1_Mask));
+    /* Enable clock for TIM2 and TIM5 */
+    uint32_t APB1LENR_Mask = RCC_APB1LENR_TIM2EN | RCC_APB1LENR_TIM5EN;
+    SET_BIT(RCC->APB1LENR, APB1LENR_Mask);
+    while (!READ_BIT(RCC->APB1LENR, APB1LENR_Mask));
     
-    /* Enable clock for USART1, SPI1, and SYSCFG */
-    uint32_t APB2ENR_Mask = RCC_APB2ENR_USART1EN |
-                            RCC_APB2ENR_SPI1EN |
-                            RCC_APB2ENR_SYSCFGEN;
+    /*
+        Enable clock for USART1 and SPI1
+
+        The EXTI port selection lives in the EXTI itself on this part, so
+        there's no SYSCFG clock to enable
+    */
+    uint32_t APB2ENR_Mask = RCC_APB2ENR_USART1EN | RCC_APB2ENR_SPI1EN;
     SET_BIT(RCC->APB2ENR, APB2ENR_Mask);
     while (!READ_BIT(RCC->APB2ENR, APB2ENR_Mask));
 }
@@ -105,7 +106,7 @@ uint8_t calc_orientation(void) {
 }
 
 /*!
-    @brief Print receiver outputs over USB for debug
+    @brief Print receiver outputs over SWO for debug
 */
 void print_rx(void) {
     uint8_t tx_buf[64];
@@ -117,11 +118,11 @@ void print_rx(void) {
         rx_channel_data[2],
         rx_channel_data[3]
     );
-    CDC_Transmit_FS(tx_buf, tx_buf_len);
+    debug_write(tx_buf, tx_buf_len);
 }
 
 /*!
-    @brief Print gyro output over USB for debug
+    @brief Print gyro output over SWO for debug
 */
 void print_gyro(void) {
     struct Vector3 w_rotated = matrix_rotate_vector(r_init, w);
@@ -135,11 +136,11 @@ void print_gyro(void) {
         "%hd,%hd,%hd\r\n",
         wx, wy, wz
     );
-    CDC_Transmit_FS(tx_buf, tx_buf_len);
+    debug_write(tx_buf, tx_buf_len);
 }
 
 /*!
-    @brief Print quaternion output over USB for debug
+    @brief Print quaternion output over SWO for debug
 */
 void print_quat(void) {
     int16_t qw = q_imu.w * 1000;
@@ -153,7 +154,7 @@ void print_quat(void) {
         "%hd,%hd,%hd,%hd\r\n",
         qw, qx, qy, qz
     );
-    CDC_Transmit_FS(tx_buf, tx_buf_len);
+    debug_write(tx_buf, tx_buf_len);
 }
 
 /***********************************************************************
@@ -169,6 +170,7 @@ void app_config(void) {
     enable_peripheral_clocks();
 
     /* Initialize peripherals */
+    debug_init();
     led_init();
     pwm_init();
     receiver_init(IBUS);

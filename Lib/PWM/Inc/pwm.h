@@ -3,8 +3,8 @@
     @brief  Convert channel outputs to timer PWM outputs
 
     -- CHANNEL MAPPING --
-    TIM4 CH2 -> CH1 (PB7)
-    TIM4 CH1 -> CH2 (PB6)
+    TIM5 CH2 -> CH1 (PB5)
+    TIM5 CH1 -> CH2 (PB4)
     TIM2 CH1 -> CH3 (PA0)
     TIM2 CH2 -> CH4 (PA1)
     TIM2 CH3 -> CH5 (PA2)

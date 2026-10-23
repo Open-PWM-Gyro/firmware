@@ -1,13 +1,12 @@
 /*!
     @file   app.h
-    @brief  Main user code implementation to avoid the ST generated comments
+    @brief  Main user code implementation
 
-    Instead of deleting all the USER CODE comments in the main.c provided by ST,
-    the actual application code will be here and the config() and loop()
-    functions will be called in the ST provided main.c file
+    The actual application code lives here and the config() and loop()
+    functions are called from main.c once the clocks and SysTick are running
 
-    This preserves the main.c code and keeps the application code from being
-    deleted if code generation with CubeMX is ever needed
+    (Rev 1 kept this split so CubeMX could regenerate main.c. Rev 2 no longer
+    uses CubeMX but the split keeps main.c minimal)
 */
 #ifndef APP_H
 #define APP_H

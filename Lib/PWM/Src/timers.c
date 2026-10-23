@@ -1,11 +1,9 @@
 #include "timers.h"
-#include "stm32g431xx.h"
-#include "stm32g4xx.h"
 #include "hw_config.h"
 #include <stdint.h>
 
 /* Timer defines */
-#define TIM_PRESCALER   (159UL)
+#define TIM_PRESCALER   (143UL)
 #define TIM_PERIOD      (20000UL)
 
 /***********************************************************************
@@ -13,7 +11,7 @@
 ***********************************************************************/
 
 /*!
-    @brief Configure GPIO pins PA0-PA3, PB6, and PB7 as timer outputs
+    @brief Configure GPIO pins PA0-PA3, PB4, and PB5 as timer outputs
 */
 static void configure_pins(void) {
     /* Set alternate function for PA0-PA3 as timer 2 output pins */
@@ -38,45 +36,46 @@ static void configure_pins(void) {
         GPIO_PA3_AF_MODE
     );
 
-    /* Set alternate function for PB6 and PB7 as timer 4 output pins */
-    SET_BIT(
+    /* Set alternate function for PB4 and PB5 as timer 5 output pins */
+    MODIFY_REG(
         GPIOB->AFR[0],
-        GPIO_PB6_AF_TIM4_CH1 |
-        GPIO_PB7_AF_TIM4_CH2
+        GPIO_AFRL_AFSEL4 |
+        GPIO_AFRL_AFSEL5,
+        GPIO_PB4_AF_TIM5_CH1 |
+        GPIO_PB5_AF_TIM5_CH2
     );
 
-    /* Set PB6 and PB7 into alternate function mode */
+    /* Set PB4 and PB5 into alternate function mode */
     MODIFY_REG(
         GPIOB->MODER,
-        GPIO_MODER_MODE6 |
-        GPIO_MODER_MODE7,
-        GPIO_PB6_AF_MODE |
-        GPIO_PB7_AF_MODE
+        GPIO_MODER_MODE4 |
+        GPIO_MODER_MODE5,
+        GPIO_PB4_AF_MODE |
+        GPIO_PB5_AF_MODE
     );
 }
 
 /*!
-    @brief Configure timers 2 and 4 to output a 50Hz PWM signal
+    @brief Configure timers 2 and 5 to output a 50Hz PWM signal
     @details All 4 channels of timer 2 are used but only channels 1 and 2 of
-    timer 4 are used so the other 2 channels of timer 4 aren't configured
+    timer 5 are used so the other 2 channels of timer 5 aren't configured
 
     The timers start with the pin outputs held low until the timer compare
     registers contain values greater than 0
 */
 static void configure_timers(void) {
     /*
-        Set prescaler to 159 for a 1MHz counter clock
+        Set prescaler to 143 for a 1MHz counter clock
 
-        Section 30.5.14 of the reference manual states that the counter clock
-        frequency is equal to f_tim_psc_ck / (PSC[15:0] + 1), which in our case
-        would be 160MHz / (159 + 1) = 1MHz
+        The counter clock frequency is equal to f_tim_psc_ck / (PSC[15:0] + 1),
+        which in our case would be 144MHz / (143 + 1) = 1MHz
 
         This makes the counter increment every 1us which is very convenient
         because that means the PWM pulse width (in microseconds) is the value in
         the compare register
     */
     SET_BIT(TIM2->PSC, TIM_PRESCALER);
-    SET_BIT(TIM4->PSC, TIM_PRESCALER);
+    SET_BIT(TIM5->PSC, TIM_PRESCALER);
 
     /*
         Set output compare mode to PWM mode 1
@@ -90,7 +89,7 @@ static void configure_timers(void) {
     uint32_t oc4m_pwm_mode_1 = TIM_CCMR2_OC4M_2 | TIM_CCMR2_OC4M_1;
     SET_BIT(TIM2->CCMR1, oc2m_pwm_mode_1 | oc1m_pwm_mode_1);
     SET_BIT(TIM2->CCMR2, oc4m_pwm_mode_1 | oc3m_pwm_mode_1);
-    SET_BIT(TIM4->CCMR1, oc2m_pwm_mode_1 | oc1m_pwm_mode_1);
+    SET_BIT(TIM5->CCMR1, oc2m_pwm_mode_1 | oc1m_pwm_mode_1);
 
     /*
         Set autoreload register to 19999 for a 50Hz PWM frequency
@@ -100,7 +99,7 @@ static void configure_timers(void) {
         for a total of 20000 counts
     */
     WRITE_REG(TIM2->ARR, (uint32_t) (TIM_PERIOD-1));
-    WRITE_REG(TIM4->ARR, (uint32_t) (TIM_PERIOD-1) & 0xFFFF);
+    WRITE_REG(TIM5->ARR, (uint32_t) (TIM_PERIOD-1));
 
     /*
         Enable preloading for the compare registers
@@ -110,22 +109,22 @@ static void configure_timers(void) {
     */
     SET_BIT(TIM2->CCMR1, TIM_CCMR1_OC2PE | TIM_CCMR1_OC1PE);
     SET_BIT(TIM2->CCMR2, TIM_CCMR2_OC4PE | TIM_CCMR2_OC3PE);
-    SET_BIT(TIM4->CCMR1, TIM_CCMR1_OC2PE | TIM_CCMR1_OC1PE);
+    SET_BIT(TIM5->CCMR1, TIM_CCMR1_OC2PE | TIM_CCMR1_OC1PE);
 
     /* Preload the compare registers by generating an update event */
     SET_BIT(TIM2->EGR, TIM_EGR_UG);
-    SET_BIT(TIM4->EGR, TIM_EGR_UG);
+    SET_BIT(TIM5->EGR, TIM_EGR_UG);
 
     /* Enable the timer pin outputs */
     uint32_t tim2_ccer = TIM_CCER_CC1E | TIM_CCER_CC2E |
                          TIM_CCER_CC3E | TIM_CCER_CC4E;
-    uint32_t tim4_ccer = TIM_CCER_CC1E | TIM_CCER_CC2E;
+    uint32_t tim5_ccer = TIM_CCER_CC1E | TIM_CCER_CC2E;
     SET_BIT(TIM2->CCER, tim2_ccer);
-    SET_BIT(TIM4->CCER, tim4_ccer);
+    SET_BIT(TIM5->CCER, tim5_ccer);
 
     /* Enable the counters */
     SET_BIT(TIM2->CR1, TIM_CR1_CEN);
-    SET_BIT(TIM4->CR1, TIM_CR1_CEN);
+    SET_BIT(TIM5->CR1, TIM_CR1_CEN);
 }
 
 /***********************************************************************
@@ -156,6 +155,6 @@ void timers_update_cc(struct Timer_Data *timer_data) {
     WRITE_REG(TIM2->CCR2, timer_data->tim2_cc[1]);
     WRITE_REG(TIM2->CCR3, timer_data->tim2_cc[2]);
     WRITE_REG(TIM2->CCR4, timer_data->tim2_cc[3]);
-    WRITE_REG(TIM4->CCR1, timer_data->tim4_cc[0] & 0xFFFF);
-    WRITE_REG(TIM4->CCR2, timer_data->tim4_cc[1] & 0xFFFF);
+    WRITE_REG(TIM5->CCR1, timer_data->tim5_cc[0]);
+    WRITE_REG(TIM5->CCR2, timer_data->tim5_cc[1]);
 }

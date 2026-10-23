@@ -10,12 +10,12 @@
         CH3 -> PA2
         CH4 -> PA3
 
-    Timer 4 (16-bit):
-        CH1 -> PB6
-        CH2 -> PB7
+    Timer 5 (32-bit):
+        CH1 -> PB4
+        CH2 -> PB5
 
     --OVERVIEW--
-    This library configures timers 2 and 4 in PWM mode to output a 50Hz PWM
+    This library configures timers 2 and 5 in PWM mode to output a 50Hz PWM
     signal on the pins shown above. When the timers are initialized, the outputs
     are disabled.
 
@@ -40,16 +40,16 @@ extern "C" {
 ***********************************************************************/
 
 /*!
-    @brief CC values for timer 2 and timer 4
+    @brief CC values for timer 2 and timer 5
 */
 struct Timer_Data {
     /*!< TIM2 compare registers values (32-bit)
         Channels 1-4 */
     uint32_t tim2_cc[4];
     
-    /*!< TIM4 compare registers values (16-bit)
+    /*!< TIM5 compare registers values (32-bit)
         Channels 1-2 */
-    uint32_t tim4_cc[2];
+    uint32_t tim5_cc[2];
 };
 
 /***********************************************************************

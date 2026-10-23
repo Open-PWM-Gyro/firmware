@@ -1,12 +1,10 @@
 #include "usart1.h"
-#include "stm32g431xx.h"
-#include "stm32g4xx.h"
 #include "hw_config.h"
 #include <math.h>
 #include <stdint.h>
 
-/* Prescaler=1 so USART1 clock = APB2 clock */
-#define USART1_KER_CK_PRES      (160E6f)
+/* Prescaler=1 and kernel clock = PCLK2 (reset default) so USART1 clock = 144MHz */
+#define USART1_KER_CK_PRES      ((float) PCLK_FREQ)
 
 /***********************************************************************
 -- CONSTANTS --
@@ -14,12 +12,12 @@
 
 /*
     MIN_BAUD_RATE is calculated by dividing the USART1 clock by the largest
-    value possible for the BRR register which is 160e6 / 65535 ~= 2441.4
-    We round this up to 2442 by adding 1 for int truncation
-    This would give a BRR value of 65520
+    value possible for the BRR register which is 144e6 / 65535 ~= 2197.3
+    We round this up to 2198 by adding 1 for int truncation
+    This would give a BRR value of 65514
 
     MAX_BAUD_RATE is calculated by dividing the USART1 clock by the oversampling
-    rate of the USART which is 160e6 / 16 = 10000000
+    rate of the USART which is 144e6 / 16 = 9000000
 */
 const uint32_t MIN_BAUD_RATE = USART1_KER_CK_PRES / 65535 + 1;
 const uint32_t MAX_BAUD_RATE = USART1_KER_CK_PRES / 16;
@@ -40,21 +38,25 @@ static inline uint16_t calculate_brr(uint32_t baud) {
 }
 
 /*!
-    @brief Configure GPIO pins PA9 and PA10 to be used by USART1
+    @brief Configure GPIO pin PB6 to be used by USART1
+    @details The receiver serial header only has a single signal line which is
+    wired to PB6 (USART1_TX). The TX and RX pins are swapped in the USART so
+    the receiver reads from PB6. This also leaves the door open for single-wire
+    half-duplex protocols (HDSEL) that talk back to the receiver on the same pin
 */
 static void configure_pins(void) {
-    /* Set alternate function for PA9 and PA10 as USART1 pins */
-    SET_BIT(
-        GPIOA->AFR[1],
-        GPIO_PA9_AF_USART1_TX |
-        GPIO_PA10_AF_USART1_RX
+    /* Set alternate function for PB6 as a USART1 pin */
+    MODIFY_REG(
+        GPIOB->AFR[0],
+        GPIO_AFRL_AFSEL6,
+        GPIO_PB6_AF_USART1_TX
     );
 
-    /* Set PA9 and PA10 into alternate function mode */
+    /* Set PB6 into alternate function mode */
     MODIFY_REG(
-        GPIOA->MODER,
-        GPIO_MODER_MODE9 | GPIO_MODER_MODE10,
-        GPIO_PA9_AF_MODE | GPIO_PA10_AF_MODE
+        GPIOB->MODER,
+        GPIO_MODER_MODE6,
+        GPIO_PB6_AF_MODE
     );
 }
 
@@ -108,15 +110,18 @@ void usart1_reconfig(struct USART1_Config *config_data) {
     /* Configure USART1 baud rate */
     MODIFY_REG(
         USART1->BRR,
-        USART_BRR_BRR_Msk,
+        USART_BRR_BRR,
         brr_val
     );
 
-    /* Configure USART1 RX inverted control */
+    /*
+        Configure USART1 RX inverted control and swap the TX/RX pins so the
+        receiver input is on PB6
+    */
     MODIFY_REG(
         USART1->CR2,
-        USART_CR2_RXINV_Msk,
-        rxinv_val << USART_CR2_RXINV_Pos
+        USART_CR2_RXINV_Msk | USART_CR2_SWAP_Msk,
+        (rxinv_val << USART_CR2_RXINV_Pos) | USART_CR2_SWAP
     );
     SET_BIT(USART1->CR1,    USART_CR1_FIFOEN |  /* Enable FIFOs */
                             USART_CR1_RE |      /* Enable receiver */

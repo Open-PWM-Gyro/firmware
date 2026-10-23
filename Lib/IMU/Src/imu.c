@@ -8,8 +8,8 @@
 /* SPI configuration */
 #define SPI_CPOL 0x1
 #define SPI_CPHA 0x1
-#define SPI_BR_10MHz 0x3 /* I'll abstract this later lol */
-#define SPI_BR_625kHz 0x7
+#define SPI_BR_9MHz 0x3 /* 144MHz / 16. I'll abstract this later lol */
+#define SPI_BR_562kHz 0x7
 
 /* Read operation is signified by bit 7 of the address byte being set */
 #define READ_OP 0x80
@@ -234,7 +234,7 @@ static int imu_config(void) {
     @return EXIT_SUCCESS if IMU initialized, otherwise EXIT_FAILURE
 */
 int imu_init(void) {
-    spi1_init(SPI_CPOL, SPI_CPHA, SPI_BR_10MHz);
+    spi1_init(SPI_CPOL, SPI_CPHA, SPI_BR_9MHz);
 
     /* Verify SPI communication and sensor identity */
     uint8_t reg_data;

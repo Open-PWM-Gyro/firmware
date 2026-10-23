@@ -36,37 +36,33 @@ static uint8_t *__sbrk_heap_end = NULL;
  *
  * @verbatim
  * ############################################################################
- * #  .data  #  .bss  #       newlib heap       #          MSP stack          #
- * #         #        #                         # Reserved by _Min_Stack_Size #
+ * #  .data  #  .bss  #   newlib heap (.heap)   #      MSP stack (.stack)     #
+ * #         #        #   HEAP_SIZE bytes       #      STACK_SIZE bytes       #
  * ############################################################################
- * ^-- RAM start      ^-- _end                             _estack, RAM end --^
+ * ^-- RAM start      ^-- _heap_start  _heap_end --^       __StackTop, end --^
  * @endverbatim
  *
- * This implementation starts allocating at the '_end' linker symbol
- * The '_Min_Stack_Size' linker symbol reserves a memory for the MSP stack
- * The implementation considers '_estack' linker symbol to be RAM end
- * NOTE: If the MSP stack, at any point during execution, grows larger than the
- * reserved size, please increase the '_Min_Stack_Size'.
+ * This implementation allocates from the '.heap' region reserved by the
+ * STM32C551 linker script ('_heap_start' to '_heap_end'). Increase HEAP_SIZE
+ * in the linker script if more heap is needed.
  *
  * @param incr Memory size
  * @return Pointer to allocated memory
  */
 void *_sbrk(ptrdiff_t incr)
 {
-  extern uint8_t _end; /* Symbol defined in the linker script */
-  extern uint8_t _estack; /* Symbol defined in the linker script */
-  extern uint32_t _Min_Stack_Size; /* Symbol defined in the linker script */
-  const uint32_t stack_limit = (uint32_t)&_estack - (uint32_t)&_Min_Stack_Size;
-  const uint8_t *max_heap = (uint8_t *)stack_limit;
+  extern uint8_t _heap_start; /* Symbol defined in the linker script */
+  extern uint8_t _heap_end; /* Symbol defined in the linker script */
+  const uint8_t *max_heap = &_heap_end;
   uint8_t *prev_heap_end;
 
   /* Initialize heap end at first call */
   if (NULL == __sbrk_heap_end)
   {
-    __sbrk_heap_end = &_end;
+    __sbrk_heap_end = &_heap_start;
   }
 
-  /* Protect heap from growing into the reserved MSP stack */
+  /* Protect heap from growing past its reserved region */
   if (__sbrk_heap_end + incr > max_heap)
   {
     errno = ENOMEM;

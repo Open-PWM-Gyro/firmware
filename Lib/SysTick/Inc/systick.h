@@ -9,7 +9,7 @@ extern "C" {
 uint32_t get_ms(void);
 void delay_ms(const uint32_t ms);
 
-void systick_handler(void);
+void systick_init(void);
 
 #ifdef __cplusplus
 }
